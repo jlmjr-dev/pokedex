@@ -33,6 +33,7 @@ export default function PokedexApp({ initial = [] }: { initial?: PokemonRef[] })
   const active = useRef(0);
   const rafDetail = useRef(0);
   const rafScroll = useRef(0);
+  const scrollElRef = useRef<HTMLDivElement | null>(null);
 
   /* fallback list fetch if the server didn't provide one */
   useEffect(() => {
@@ -48,6 +49,7 @@ export default function PokedexApp({ initial = [] }: { initial?: PokemonRef[] })
   }, []);
 
   const setScrollRef = useCallback((el: HTMLDivElement | null) => {
+    scrollElRef.current = el;
     if (!el) return;
     const ro = new ResizeObserver(() => setDims({ cw: el.clientWidth, ch: el.clientHeight }));
     ro.observe(el);
@@ -58,6 +60,14 @@ export default function PokedexApp({ initial = [] }: { initial?: PokemonRef[] })
     const top = (e.target as HTMLDivElement).scrollTop;
     if (rafScroll.current) return;
     rafScroll.current = requestAnimationFrame(() => { rafScroll.current = 0; setScrollTop(top); });
+  }, []);
+
+  /* Filter/sort/view changes jump back to the top. Reset the scroll container's
+     real scrollTop too, not just the virtualization state, or the viewport can
+     stay parked past the shortened content and look empty until the next scroll. */
+  const resetScroll = useCallback(() => {
+    scrollElRef.current?.scrollTo(0, 0);
+    setScrollTop(0);
   }, []);
 
   const scheduleUpdate = useCallback(() => {
@@ -218,7 +228,7 @@ export default function PokedexApp({ initial = [] }: { initial?: PokemonRef[] })
             <div className="flex min-w-[170px] flex-1 basis-[200px] items-center border-[3px] border-[#14110f]"
               style={{ background: T.field, boxShadow: `3px 3px 0 ${T.shadow}` }}>
               <span className="px-2 text-[13px] text-[#8f8c7f]">🔍</span>
-              <input value={search} onChange={(e) => { setSearch(e.target.value); setScrollTop(0); }} placeholder="SEARCH NAME…"
+              <input value={search} onChange={(e) => { setSearch(e.target.value); resetScroll(); }} placeholder="SEARCH NAME…"
                 className="min-w-0 flex-1 border-none bg-transparent py-[9px] pl-0 pr-2 text-xs outline-none" style={{ color: T.ink }} />
             </div>
 
@@ -234,7 +244,7 @@ export default function PokedexApp({ initial = [] }: { initial?: PokemonRef[] })
                   <div className="absolute left-0 top-[calc(100%+5px)] z-[31] min-w-[170px] border-[3px] border-[#14110f] p-1"
                     style={{ background: T.field, boxShadow: `5px 5px 0 ${T.shadow}` }}>
                     {SORTS.map((so) => (
-                      <button key={so.key} onClick={() => { setSortKey(so.key); setSortOpen(false); setScrollTop(0); }}
+                      <button key={so.key} onClick={() => { setSortKey(so.key); setSortOpen(false); resetScroll(); }}
                         className={`${PRESS} block w-full cursor-pointer border-none px-[9px] py-2 text-left text-[8px]`}
                         style={{ background: sortKey === so.key ? "#c4231c" : "transparent", color: sortKey === so.key ? "#fff" : T.ink }}>
                         {so.label}
@@ -247,7 +257,7 @@ export default function PokedexApp({ initial = [] }: { initial?: PokemonRef[] })
 
             <div className="flex flex-none border-[3px] border-[#14110f]" style={{ boxShadow: `3px 3px 0 ${T.shadow}` }}>
               {(["grid", "list"] as ViewMode[]).map((v, i) => (
-                <button key={v} onClick={() => { setView(v); setScrollTop(0); }}
+                <button key={v} onClick={() => { setView(v); resetScroll(); }}
                   className={`${PRESS} cursor-pointer border-none px-[11px] py-[9px] text-[9px] ${i === 0 ? "border-r-[3px] border-[#14110f]" : ""}`}
                   style={{ background: view === v ? "#c4231c" : T.field, color: view === v ? "#fff" : T.ink }}>
                   {v === "grid" ? "▦ GRID" : "≣ LIST"}
@@ -262,14 +272,14 @@ export default function PokedexApp({ initial = [] }: { initial?: PokemonRef[] })
               <span className={`${PRESS} mr-[3px] text-[8px] text-[#8f8c7f]`}>GEN</span>
               {GENS.map((g) => (
                 <button key={g.key} className={PRESS} style={chip(activeGen === g.key, "#c4231c")}
-                  onClick={() => { setActiveGen(g.key); setScrollTop(0); }}>{g.label}</button>
+                  onClick={() => { setActiveGen(g.key); resetScroll(); }}>{g.label}</button>
               ))}
             </div>
             <div className="flex flex-wrap items-center gap-[5px]">
               <span className={`${PRESS} mr-[3px] text-[8px] text-[#8f8c7f]`}>TYPE</span>
               {TYPE_ORDER.map((t) => (
                 <button key={t} className={PRESS} style={chip(activeType === t, typeColor(t))}
-                  onClick={() => { setActiveType(activeType === t ? null : t); setScrollTop(0); }}>{t.toUpperCase()}</button>
+                  onClick={() => { setActiveType(activeType === t ? null : t); resetScroll(); }}>{t.toUpperCase()}</button>
               ))}
             </div>
           </div>
