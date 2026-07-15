@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import type { ThemeName } from "@/app/pokemons/types";
 
 export type Theme = {
@@ -29,28 +29,54 @@ export const THEMES: Record<ThemeName, Theme> = {
 
 const KEY = "pdx-theme";
 
-/** Theme state persisted in localStorage and synced across component trees / tabs. */
-export function useTheme(): [ThemeName, Theme, () => void] {
-  const [name, setName] = useState<ThemeName>("light");
+/* One shared store for every useTheme() caller. The previous version kept a
+   separate useState per caller and did side effects (localStorage + a manual
+   `storage` event) INSIDE the setState updater. That updater is impure: React
+   double-invokes it (Strict Mode) and the dispatched event re-enters setState
+   with a plain value, which interleaves with the functional updates and can
+   drop a toggle, so the button "needs a second click." A single external store
+   read/written synchronously per click removes the race and keeps all callers
+   (list, modal, detail) perfectly in sync. */
+let current: ThemeName = "light";
+const listeners = new Set<() => void>();
+let started = false;
 
-  useEffect(() => {
-    const stored = (localStorage.getItem(KEY) as ThemeName) || "light";
-    setName(stored);
-    const onStorage = (e: StorageEvent) => {
-      if (e.key === KEY && e.newValue) setName(e.newValue as ThemeName);
-    };
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
-  }, []);
+function readStored(): ThemeName {
+  const v = typeof window === "undefined" ? null : localStorage.getItem(KEY);
+  return v === "dark" || v === "light" ? v : "light";
+}
 
-  const toggle = () =>
-    setName((t) => {
-      const next: ThemeName = t === "dark" ? "light" : "dark";
-      localStorage.setItem(KEY, next);
-      // notify same-tab listeners (storage event only fires cross-tab)
-      window.dispatchEvent(new StorageEvent("storage", { key: KEY, newValue: next }));
-      return next;
+function subscribe(cb: () => void): () => void {
+  if (!started) {
+    started = true;
+    current = readStored();
+    window.addEventListener("storage", (e) => {
+      if (e.key === KEY) {
+        current = readStored();
+        listeners.forEach((l) => l());
+      }
     });
+  }
+  listeners.add(cb);
+  return () => {
+    listeners.delete(cb);
+  };
+}
 
+function setTheme(next: ThemeName) {
+  if (next === current) return;
+  current = next;
+  if (typeof window !== "undefined") localStorage.setItem(KEY, next);
+  listeners.forEach((l) => l());
+}
+
+/** Theme state persisted in localStorage and shared across all callers / tabs. */
+export function useTheme(): [ThemeName, Theme, () => void] {
+  const name = useSyncExternalStore(
+    subscribe,
+    () => current,
+    () => "light" as ThemeName,
+  );
+  const toggle = () => setTheme(current === "dark" ? "light" : "dark");
   return [name, THEMES[name], toggle];
 }
